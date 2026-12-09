@@ -1,0 +1,18 @@
+import { RoadEvent, MaintenanceTask, TransparencyLogEntry, RecurringIssue } from '../types';
+
+export const ASSETS = {
+  operatorAvatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCGwIO5TXSLrPo1TBa1C4ViZFBJjhiaz9lVOho3p-oKdeVm65Grenl-K36pJoQ1MCEAWoskDvF_thcfWWwzB2sMl4LJNvmYp4sz4ZPTvbSdvNINOMoYA6qrt2uzfFisPdsajNqfuaxhn_gWJJwu_0JBQBryuoAvV2ODZTTYCOeWwD5eE-Jm65eomWhowAUMSySW7TrQda5iG8XnWxg8TS5WWJa91caA1qyQ0-P8YfFqaGyDjxKEi2yS',
+  operatorAltAvatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCaU4N21A1-94CXOyWYVp9oLYCZqx-D_dgIw-506RYO9M9bHML4gCPW06tsAZQ5Y0d4Vrv94wL4AoGxeJElJM8b31i-5m-oZjqA1sQ9HmDO_dD8FA-wuaGqEcUvCffsf5KJyEQcd6Kfv9eJk8IZqcm_IdIgdrpwMQosklUhvSp93PTYnijGScdUMDf025TIqfY2oyISEQ89Fy-iqaqSAzGTJe6pUYuKZwSk-HSjPefCuvT1TZI5vpwc',
+  operatorControlAvatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuA6It5yL7DsvwritbC8glVbzWSP63mBMky_unurBaqPmZLVOR0QnlFBHxMSYw8SJraBQgQ9vexus_avlOVgwsqYYsQxrcsktgpHvNY9AaR5Z5WCUvsGwu-OyDaE6I9NJg4p0_acWJWDNLSTgdIci7km1sNHaT1fVHpgO2YrVvdPE0cR2WdFCMqtKqIbfrIZ2jx1F0LPx3Nzy79v7SlTbdDqPOLVOZiMjluvQCwsB9VK2ZqTraEpOoxg',
+  mapBackground: '/surabaya_map.png',
+  cameraFeedWater: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCmHsKoMzNHuQsCmhdkQD8ADHGvREESh5vbIacKLyf8JnSe-Y4vlWTdOGIpJGxqk9hEcSy8rYVIZUtrybPbQfXDDtYR5_1u1ie-EQdwK1YVe9ctlKdX-SCmGuFnWD4ZJjOJYm1X2Fz5bKHrOcYZIOQ_anQrF2S_AsYfthZH99ozzXJP1UfP0GklqrXfoBUUCuApzhZ5UVk0orQUphM-65lyYLSsnSqacfGvYc09Uvgj_Cl1paphPd4X',
+  heroDashboard: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDxotFiI0B8nXWvHHg1cdAfky8hEiCuNCeWdF3B9AtWpLMyHrzQHh0-9JnT6Zi6TcLDKbPR459spSzMnLmVBAjr2VsCSYK7R1y4px4hnb2pLdJGtl8Gv6psnzB67O1pGNY0Kfl_ThKqucn-Eyj3u_oqWto6uyJhu7FYOIHzVDaX7y4br0NdDkdg5VPPw7l5nlETvuSpeDdVCI1xmjD9Vw4Q-Zv3S0rlOFdYlH2n-z6iVDiHTa_bR5E7',
+};
+
+export const INITIAL_EVENTS: RoadEvent[] = [];
+
+export const INITIAL_MAINTENANCE_TASKS: MaintenanceTask[] = [];
+
+export const TRANSPARENCY_LOGS: TransparencyLogEntry[] = [];
+
+export const RECURRING_ISSUES: RecurringIssue[] = [];

@@ -1,0 +1,6 @@
+{
+  "name": "AI Smart Road Intelligence",
+  "description": "Road operations and infrastructure intelligence portal with real-time detection, map monitoring, maintenance queue, event investigation, analytics, and AI system transparency.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
