@@ -28,6 +28,8 @@ php artisan serve --host=0.0.0.0 --port=8000
 ### 2. Python AI YOLO11 Engine (Port `:8001`)
 Bobot model YOLO11 sudah dibundel di `ai_service/weights/` (`road_hazard_multi_yolo11_best.pt` dan `pothole_severity_yolo11_best.pt`) dan dapat di-override melalui environment variables `MODEL_HAZARD_PATH` / `MODEL_SEVERITY_PATH` (lihat `ai_service/.env.example`).
 
+Layanan `/predict` memakai model hazard untuk deteksi, lalu model severity untuk menilai tiap deteksi (dengan fallback heuristik bila label model tidak dikenali). Backend memanggil layanan ini lewat `AI_SERVICE_URL` (default `http://127.0.0.1:8001`), yang didefinisikan di `backend/.env`.
+
 ```bash
 cd ai_service
 python3 -m venv .venv

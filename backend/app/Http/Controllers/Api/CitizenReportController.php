@@ -7,6 +7,7 @@ use App\Models\CitizenReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class CitizenReportController extends Controller
@@ -28,52 +29,83 @@ class CitizenReportController extends Controller
 
         $trackingCode = 'SBY-' . date('Y') . '-' . strtoupper(Str::random(4)) . rand(10, 99);
 
-        // Store original uploaded image
+        // Store original uploaded image on the configured public disk
         $imageFile = $request->file('image');
         $mediaPath = $imageFile->store('citizen_reports', 'public');
-        $fullImagePath = storage_path('app/public/' . $mediaPath);
 
-        // Run automated YOLO inference via Python Service (PRD Bab 7 & 8)
+        // Run automated YOLO inference via Python Service (PRD Bab 7 & 8).
+        // Defaults are UNKNOWN/0 — a photo with no detection must never be
+        // reported as a HIGH severity hazard.
         $aiDetectionResults = null;
         $predictedClass = null;
         $confidence = null;
-        $severity = 'HIGH';
-        $severityScore = 80;
+        $severity = 'UNKNOWN';
+        $severityScore = 0;
 
+        $aiBaseUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8001'), '/');
+        $candidateUrls = array_values(array_unique([
+            $aiBaseUrl . '/predict',
+            'http://127.0.0.1:8001/predict',
+        ]));
+
+        $imageName = $imageFile->getClientOriginalName();
+        $imageContents = '';
         try {
-            // Container to host gateway or direct localhost
-            $aiHost = env('AI_SERVICE_URL', 'http://host.containers.internal:8001/predict');
-            
-            $aiResponse = Http::timeout(8)
-                ->attach('file', file_get_contents($fullImagePath), $imageFile->getClientOriginalName())
-                ->post($aiHost);
+            $imageContents = Storage::disk('public')->get($mediaPath);
+        } catch (\Throwable $e) {
+            \Log::warning("Gagal membaca foto laporan {$mediaPath}: {$e->getMessage()}");
+        }
 
-            if (!$aiResponse->successful()) {
-                // fallback to localhost
-                $aiResponse = Http::timeout(8)
-                    ->attach('file', file_get_contents($fullImagePath), $imageFile->getClientOriginalName())
-                    ->post('http://127.0.0.1:8001/predict');
-            }
+        if ($imageContents === '') {
+            $candidateUrls = []; // nothing to send; store the report as UNKNOWN
+        }
 
-            if ($aiResponse->successful()) {
+        // Try each candidate independently. A connection failure on the first
+        // host must still fall through to the next one (the previous code let
+        // ConnectionException escape straight to the outer catch).
+        foreach ($candidateUrls as $candidateUrl) {
+            try {
+                $aiResponse = Http::timeout((int) config('services.ai.timeout', 15))
+                    ->attach('file', $imageContents, $imageName)
+                    ->post($candidateUrl);
+
+                if (! $aiResponse->successful()) {
+                    \Log::warning("AI inference HTTP {$aiResponse->status()} from {$candidateUrl}");
+                    continue;
+                }
+
                 $aiData = $aiResponse->json();
                 $aiDetectionResults = $aiData;
 
-                if (!empty($aiData['detections'])) {
-                    $primary = $aiData['detections'][0];
+                $detections = is_array($aiData['detections'] ?? null) ? $aiData['detections'] : [];
+
+                if ($detections !== []) {
+                    // Pick the most confident detection, not merely the first
+                    // box emitted by the model.
+                    usort($detections, fn ($a, $b) => ($b['confidence'] ?? 0) <=> ($a['confidence'] ?? 0));
+
+                    $primary = $detections[0];
                     $predictedClass = $primary['class_name'] ?? null;
-                    $confidence = $primary['confidence'] ?? null;
-                    $severity = $primary['severity'] ?? 'HIGH';
-                    
-                    // Score calculation based on confidence and severity
-                    $severityScore = $severity === 'HIGH' 
-                        ? (int) min(98, round(75 + ($confidence * 23))) 
-                        : (int) min(75, round(50 + ($confidence * 20)));
+                    $confidence = isset($primary['confidence']) ? (float) $primary['confidence'] : null;
+                    $severity = strtoupper((string) ($primary['severity'] ?? 'UNKNOWN'));
+                    if (! in_array($severity, ['HIGH', 'MEDIUM', 'LOW'], true)) {
+                        $severity = 'UNKNOWN';
+                    }
+
+                    if ($confidence !== null) {
+                        $severityScore = match ($severity) {
+                            'HIGH' => (int) min(98, round(75 + ($confidence * 23))),
+                            'MEDIUM' => (int) min(74, round(45 + ($confidence * 29))),
+                            'LOW' => (int) min(44, round(15 + ($confidence * 29))),
+                            default => 0,
+                        };
+                    }
                 }
+
+                break; // stop after the first successful inference
+            } catch (\Throwable $e) {
+                \Log::warning("AI inference failed at {$candidateUrl}: {$e->getMessage()}");
             }
-        } catch (\Throwable $e) {
-            // Keep going even if AI service has network delay
-            \Log::warning("AI Inference failed for report: " . $e->getMessage());
         }
 
         $report = CitizenReport::create([
@@ -91,7 +123,9 @@ class CitizenReportController extends Controller
             'severity' => $severity,
             'severity_score' => $severityScore,
             'status' => 'Submitted',
-            'admin_notes' => 'Laporan telah diterima dan diuji otomatis oleh model AI YOLO11. Menunggu verifikasi supervisor dinas terkait.',
+            'admin_notes' => $aiDetectionResults
+                ? 'Laporan telah diterima dan dianalisis otomatis oleh model AI YOLO11. Menunggu verifikasi supervisor dinas terkait.'
+                : 'Laporan telah diterima. Analisis AI tidak tersedia saat ini, sehingga laporan menunggu verifikasi manual supervisor dinas terkait.',
         ]);
 
         return response()->json([
@@ -137,6 +171,11 @@ class CitizenReportController extends Controller
                 ] : null,
                 'category' => $report->category,
                 'status' => $report->status,
+                'severity' => $report->severity,
+                'severity_score' => $report->severity_score,
+                'ai_predicted_class' => $report->ai_predicted_class,
+                'ai_confidence' => $report->ai_confidence,
+                'ai_analyzed' => $report->ai_detection_results !== null,
                 'admin_notes' => $report->admin_notes,
                 'created_at' => $report->created_at->format('d F Y, H:i') . ' WIB',
             ],

@@ -1,19 +1,19 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Wrench, 
-  MapPin, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  Upload, 
-  Check 
+import React, { useState } from 'react';
+import {
+  Wrench,
+  MapPin,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Check,
+  Loader2,
 } from 'lucide-react';
 import { MaintenanceTask, EventStatus, AuthUser } from '../../types';
 
 interface MaintenanceDashboardProps {
   tasks: MaintenanceTask[];
   currentUser: AuthUser | null;
-  onUpdateStatus: (taskId: string, status: EventStatus) => void;
+  onUpdateStatus: (taskId: string, status: EventStatus) => void | Promise<void>;
 }
 
 export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
@@ -22,59 +22,18 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
   onUpdateStatus,
 }) => {
   const [activeTab, setActiveTab] = useState<'ALL' | 'IN_PROGRESS' | 'RESOLVED'>('ALL');
-  const [liveTasks, setLiveTasks] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const fetchTasks = async () => {
-    setIsLoading(true);
-    const token = localStorage.getItem('auth_token');
+  const handleUpdate = async (task: MaintenanceTask, status: EventStatus) => {
+    setUpdatingId(task.id);
     try {
-      const res = await fetch('/api/v1/maintenance/work-orders', {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json',
-        },
-      });
-      if (!res.ok) return;
-      const text = await res.text();
-      if (!text) return;
-      const data = JSON.parse(text);
-      if (data.success && Array.isArray(data.data)) {
-        setLiveTasks(data.data);
-      }
-    } catch (err) {
-      console.warn('Failed to fetch tasks:', err);
+      await onUpdateStatus(task.id, status);
     } finally {
-      setIsLoading(false);
+      setUpdatingId(null);
     }
   };
 
-  useEffect(() => {
-    fetchTasks();
-  }, []);
-
-  const handleUpdateTaskStatus = async (id: number, status: string) => {
-    const token = localStorage.getItem('auth_token');
-    try {
-      const res = await fetch(`/api/v1/maintenance/work-orders/${id}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ status }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        fetchTasks();
-      }
-    } catch (err) {
-      alert('Gagal memperbarui status pengerjaan.');
-    }
-  };
-
-  const filteredTasks = liveTasks.filter((t) => {
+  const filteredTasks = tasks.filter((t) => {
     if (activeTab === 'IN_PROGRESS') return t.status === 'In progress';
     if (activeTab === 'RESOLVED') return t.status === 'Resolved';
     return true;
@@ -92,7 +51,7 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
             Surat Perintah Kerja (Work Orders)
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Unit: <span className="font-semibold text-slate-800">{currentUser?.name || 'Tim Reaksi Cepat PU'}</span> | Kota Surabaya
+            Unit: <span className="font-semibold text-slate-800">{currentUser?.name || 'Tim Pemeliharaan'}</span> | Kota Surabaya
           </p>
         </div>
 
@@ -104,7 +63,7 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
               activeTab === 'ALL' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Semua ({liveTasks.length})
+            Semua ({tasks.length})
           </button>
           <button
             onClick={() => setActiveTab('IN_PROGRESS')}
@@ -112,7 +71,7 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
               activeTab === 'IN_PROGRESS' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Dikerjakan ({liveTasks.filter(t => t.status === 'In progress').length})
+            Dikerjakan ({tasks.filter((t) => t.status === 'In progress').length})
           </button>
           <button
             onClick={() => setActiveTab('RESOLVED')}
@@ -120,7 +79,7 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
               activeTab === 'RESOLVED' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Selesai ({liveTasks.filter(t => t.status === 'Resolved').length})
+            Selesai ({tasks.filter((t) => t.status === 'Resolved').length})
           </button>
         </div>
       </div>
@@ -138,83 +97,105 @@ export const MaintenanceDashboard: React.FC<MaintenanceDashboardProps> = ({
             </p>
           </div>
         ) : (
-          filteredTasks.map((task) => (
-          <div
-            key={task.id}
-            className="bg-white border border-slate-200 rounded-lg p-5 shadow-2xs hover:border-slate-300 transition-colors"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                    {task.work_order_code || task.id}
-                  </span>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                    task.priority === 'HIGH' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-700'
-                  }`}>
-                    Prioritas {task.priority}
-                  </span>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                    task.status === 'Resolved' 
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : task.status === 'Verification Pending'
-                      ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
-                  }`}>
-                    {task.status}
-                  </span>
-                </div>
+          filteredTasks.map((task) => {
+            const isUpdating = updatingId === task.id;
+            return (
+              <div
+                key={task.id}
+                className="bg-white border border-slate-200 rounded-lg p-5 shadow-2xs hover:border-slate-300 transition-colors"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                        {task.workOrderCode || task.id}
+                      </span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                        task.priority === 'HIGH' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        Prioritas {task.priority}
+                      </span>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                        task.status === 'Resolved'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : task.status === 'Verification Pending'
+                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                          : task.status === 'Rejected'
+                          ? 'bg-red-50 text-red-700 border border-red-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      }`}>
+                        {task.status}
+                      </span>
+                    </div>
 
-                <h3 className="text-sm font-bold text-slate-900">{task.issue}</h3>
+                    <h3 className="text-sm font-bold text-slate-900">{task.issue}</h3>
 
-                <div className="flex items-center gap-4 text-xs text-slate-600">
-                  <span className="flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{task.location}</span>
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span>Regu: {task.assigned_team || task.assignedTeam}</span>
+                    <div className="flex items-center gap-4 text-xs text-slate-600">
+                      <span className="flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{task.location}</span>
+                      </span>
+                      <span className="text-slate-300">|</span>
+                      <span>Regu: {task.assignedTeam}</span>
+                    </div>
+                  </div>
+
+                  {/* Action buttons */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isUpdating ? (
+                      <span className="text-xs text-slate-500 flex items-center gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Memproses...
+                      </span>
+                    ) : (
+                      <>
+                        {task.status === 'Pending' && (
+                          <button
+                            onClick={() => handleUpdate(task, 'In progress')}
+                            className="text-xs px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors"
+                          >
+                            Mulai Pengerjaan Lapangan
+                          </button>
+                        )}
+
+                        {task.status === 'In progress' && (
+                          <button
+                            onClick={() => handleUpdate(task, 'Verification Pending')}
+                            className="text-xs px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-medium transition-colors flex items-center gap-1.5"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Ajukan Verifikasi Selesai</span>
+                          </button>
+                        )}
+
+                        {task.status === 'Verification Pending' && (
+                          <div className="text-xs text-purple-700 flex items-center gap-1.5 font-medium bg-purple-50 px-3 py-1.5 rounded border border-purple-200">
+                            <Clock className="w-4 h-4 text-purple-600" />
+                            <span>Menunggu Inspeksi Supervisor</span>
+                          </div>
+                        )}
+
+                        {task.status === 'Resolved' && (
+                          <div className="text-xs text-emerald-700 flex items-center gap-1.5 font-medium bg-emerald-50 px-3 py-1.5 rounded border border-emerald-200">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            <span>Perbaikan Selesai Ditangani</span>
+                          </div>
+                        )}
+
+                        {task.status === 'Rejected' && (
+                          <div className="text-xs text-red-700 flex items-center gap-1.5 font-medium bg-red-50 px-3 py-1.5 rounded border border-red-200">
+                            <AlertCircle className="w-4 h-4 text-red-600" />
+                            <span>Ditolak — hubungi supervisor</span>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
-
-              {/* Action buttons */}
-              <div className="flex items-center gap-2 shrink-0">
-                {task.status === 'Pending' && (
-                  <button
-                    onClick={() => handleUpdateTaskStatus(task.id, 'In progress')}
-                    className="text-xs px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors"
-                  >
-                    Mulai Pengerjaan Lapangan
-                  </button>
-                )}
-
-                {task.status === 'In progress' && (
-                  <button
-                    onClick={() => handleUpdateTaskStatus(task.id, 'Verification Pending')}
-                    className="text-xs px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-medium transition-colors flex items-center gap-1.5"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Ajukan Verifikasi Selesai</span>
-                  </button>
-                )}
-
-                {task.status === 'Verification Pending' && (
-                  <div className="text-xs text-purple-700 flex items-center gap-1.5 font-medium bg-purple-50 px-3 py-1.5 rounded border border-purple-200">
-                    <Clock className="w-4 h-4 text-purple-600" />
-                    <span>Menunggu Inspeksi Supervisor</span>
-                  </div>
-                )}
-
-                {task.status === 'Resolved' && (
-                  <div className="text-xs text-emerald-700 flex items-center gap-1.5 font-medium bg-emerald-50 px-3 py-1.5 rounded border border-emerald-200">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Perbaikan Selesai Ditangani</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )))}
+            );
+          })
+        )}
       </div>
     </div>
   );

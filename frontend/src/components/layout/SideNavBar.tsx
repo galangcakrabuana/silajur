@@ -6,13 +6,11 @@ import {
   Wrench,
   BarChart3,
   Cpu,
-  Settings,
   Layers,
   LogOut,
   User as UserIcon,
 } from 'lucide-react';
 import { MenuView, AuthUser } from '../../types';
-import { ASSETS } from '../../data/mockData';
 
 interface SideNavBarProps {
   currentView: MenuView;
@@ -33,7 +31,7 @@ export const SideNavBar: React.FC<SideNavBarProps> = ({
 
   // Filter navigation items strictly based on PRD Section 3 (RBAC)
   const navItems: { id: MenuView; label: string; icon: React.ComponentType<{ className?: string }>; roles?: string[] }[] = [
-    { id: 'overview', label: 'Pusat Komando', icon: LayoutDashboard, roles: ['admin', 'supervisor'] },
+    { id: 'overview', label: primaryRole === 'field_officer' ? 'Tugas Lapangan' : 'Pusat Komando', icon: LayoutDashboard, roles: ['admin', 'supervisor', 'field_officer'] },
     { id: 'map', label: 'Peta Jalan (GIS)', icon: MapIcon, roles: ['admin', 'supervisor', 'field_officer'] },
     { id: 'events', label: 'Triage Insiden', icon: AlertTriangle, roles: ['admin', 'supervisor', 'field_officer'] },
     { id: 'maintenance', label: 'Surat Tugas (WO)', icon: Wrench, roles: ['admin', 'supervisor', 'maintenance_officer'] },

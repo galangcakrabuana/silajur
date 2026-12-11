@@ -30,10 +30,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onSelectEvent,
   onNavigate,
   onOpenUploadModal,
-  activeCount = 127,
-  highPriorityCount = 23,
-  inMaintCount = 18,
-  resolvedCount = 86,
+  activeCount = 0,
+  highPriorityCount = 0,
+  inMaintCount = 0,
+  resolvedCount = 0,
 }) => {
   const [filter, setFilter] = useState<'all' | 'high' | 'review'>('all');
   const [zoom, setZoom] = useState(14);
@@ -232,7 +232,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <div className="absolute bottom-0 left-0 right-0 bg-[#0F172A]/85 px-3 py-2 text-[11px] flex items-center justify-between border-t border-slate-700/50 z-[1000]">
               <div className="flex items-center gap-1.5 text-slate-300">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="font-mono">18 Surabaya CCTV Cameras Connected</span>
+                <span className="font-mono">{events.length} laporan warga dimonitor</span>
               </div>
               <span className="text-slate-400 font-mono text-[10px]">-7.2575° S, 112.7521° E (Surabaya)</span>
             </div>

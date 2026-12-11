@@ -3,9 +3,6 @@ import {
   ShieldCheck, 
   MapPin, 
   AlertTriangle, 
-  Layers, 
-  Clock, 
-  CheckCircle2, 
   Wrench, 
   ExternalLink,
   MessageSquare,
@@ -13,7 +10,7 @@ import {
   X,
   RefreshCw
 } from 'lucide-react';
-import { RoadEvent, MaintenanceTask, AuthUser, MenuView } from '../../types';
+import { RoadEvent, AuthUser, MenuView } from '../../types';
 
 interface CitizenReportData {
   id: number;
@@ -50,24 +47,22 @@ interface MaintenanceTaskData {
 
 interface SupervisorDashboardProps {
   events: RoadEvent[];
-  tasks: MaintenanceTask[];
   currentUser: AuthUser | null;
   onNavigate: (view: MenuView) => void;
   onSelectEvent: (event: RoadEvent) => void;
   onOpenWorkOrderModal: (event: RoadEvent) => void;
+  onDataChanged?: () => void | Promise<void>;
 }
 
 export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
   events,
-  tasks,
   currentUser,
   onNavigate,
   onSelectEvent,
   onOpenWorkOrderModal,
+  onDataChanged,
 }) => {
   const highPriorityEvents = events.filter((e) => e.priority === 'HIGH');
-  const activeWorkOrders = tasks.filter((t) => t.status === 'In progress');
-  const pendingReviewEvents = events.filter((e) => e.status === 'Awaiting Review' || e.status === 'Scheduled');
 
   // Citizen reports state from DB
   const [citizenReports, setCitizenReports] = useState<CitizenReportData[]>([]);
@@ -148,8 +143,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
       const data = await res.json();
       if (data.success) {
         alert(`Surat Perintah Kerja ${data.data.work_order_code} berhasil diterbitkan dan masuk ke antrean Tim PU!`);
-        fetchCitizenReports();
-        fetchLiveWorkOrders();
+        await fetchCitizenReports();
+        await fetchLiveWorkOrders();
+        await onDataChanged?.();
+      } else {
+        alert(data.message || 'Gagal menerbitkan Surat Perintah Kerja.');
       }
     } catch (err) {
       alert('Gagal menerbitkan Surat Perintah Kerja.');
@@ -175,8 +173,11 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
 
       const data = await res.json();
       if (data.success) {
-        fetchLiveWorkOrders();
-        fetchCitizenReports();
+        await fetchLiveWorkOrders();
+        await fetchCitizenReports();
+        await onDataChanged?.();
+      } else {
+        alert(data.message || 'Gagal memverifikasi perbaikan.');
       }
     } catch (err) {
       alert('Gagal memverifikasi perbaikan.');
@@ -231,7 +232,7 @@ export const SupervisorDashboard: React.FC<SupervisorDashboardProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-2xs">
-          <div className="text-xs text-slate-500 font-medium">Perbaikan Selesai Minggu Ini</div>
+          <div className="text-xs text-slate-500 font-medium">Total Perbaikan Selesai</div>
           <div className="text-2xl font-bold text-emerald-600 mt-1">
             {liveWorkOrders.filter((t) => t.status === 'Resolved').length}
           </div>

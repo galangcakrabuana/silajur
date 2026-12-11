@@ -6,9 +6,7 @@ import {
   Search, 
   CheckCircle2, 
   AlertCircle, 
-  Clock, 
   ArrowLeft, 
-  ShieldCheck,
   Navigation,
   Loader2
 } from 'lucide-react';
@@ -50,7 +48,7 @@ export const PublicReportView: React.FC<PublicReportViewProps> = ({ onBackToLand
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
+        const { latitude, longitude } = pos.coords;
         setCoordinates({ lat: latitude, lng: longitude });
 
         try {

@@ -35,4 +35,19 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Road Hazard AI Inference Service (FastAPI + YOLO11)
+    |--------------------------------------------------------------------------
+    |
+    | Base URL of the Python inference service. Do NOT call env() directly at
+    | runtime in controllers: config caching would return null. Always read
+    | this value through config('services.ai.url').
+    |
+    */
+    'ai' => [
+        'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8001'),
+        'timeout' => (int) env('AI_SERVICE_TIMEOUT', 15),
+    ],
+
 ];

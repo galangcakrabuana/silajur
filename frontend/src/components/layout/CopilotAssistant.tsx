@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MessageSquare, Mic, MicOff, X, Send, Cpu, RefreshCw, Compass } from 'lucide-react';
+import { Mic, MicOff, X, Send, Cpu } from 'lucide-react';
 import { RoadEvent, MenuView } from '../../types';
 
 interface CopilotAssistantProps {
@@ -7,7 +7,7 @@ interface CopilotAssistantProps {
   onNavigate: (view: MenuView) => void;
   events: RoadEvent[];
   onOpenUploadModal?: () => void;
-  onResetDemoData?: () => void;
+  onRefreshData?: () => void | Promise<void>;
   onTriggerToast?: (msg: string) => void;
 }
 
@@ -21,7 +21,7 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
   onNavigate,
   events,
   onOpenUploadModal,
-  onResetDemoData,
+  onRefreshData,
   onTriggerToast,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -29,7 +29,7 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: 'assistant',
-      text: "Hello, I am your Smart City Co-Pilot. I am connected to the local OpenVINO™ Edge hardware. Speak or type commands like 'show map', 'reset data', or ask 'how many incidents'?",
+      text: "Halo, saya Co-Pilot SiLajur. Saya terhubung ke data laporan warga dan layanan AI YOLO11. Coba 'tampilkan peta', 'muat ulang data', atau tanya 'berapa insiden'?",
       timestamp: new Date(),
     },
   ]);
@@ -44,7 +44,7 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
       const rec = new SpeechRecognition();
       rec.continuous = false;
       rec.interimResults = false;
-      rec.lang = 'en-US';
+      rec.lang = 'id-ID';
 
       rec.onstart = () => {
         setIsListening(true);
@@ -100,10 +100,10 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
       setMessages((prev) => [...prev, { sender: 'assistant', text: 'Thinking...', timestamp: new Date() }]);
 
       try {
-        const systemPrompt = `You are the Intel Smart City Co-Pilot of Surabaya, Indonesia. 
-        Active road incidents: ${JSON.stringify(events)}.
-        Active OpenVINO pipelines: Intel AI Boost NPU (68% load, 128 FPS, 4.2ms) and Intel Arc GPU (42% load, 320 FPS, 1.8ms).
-        Answer the operator's question clearly, concisely, and professionally in Indonesian. Keep your reply to 1-3 sentences maximum.`;
+        const systemPrompt = `Anda adalah Co-Pilot SiLajur untuk pengawasan jalan Kota Surabaya.
+        Data insiden aktif (dari database): ${JSON.stringify(events)}.
+        Stack AI: model deteksi hazard YOLO11 dan model severity YOLO11 via layanan FastAPI. Jangan mengarang metrik hardware.
+        Jawab pertanyaan operator secara jelas, ringkas, dan profesional dalam Bahasa Indonesia. Maksimal 1-3 kalimat.`;
 
         // Step 1: Discover available models dynamically
         const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
@@ -115,8 +115,8 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
 
         // Step 2: Build ordered candidate list (preferred first, then rest)
         const PREFERRED = [
-          'gemini-3.6-flash', 'gemini-3.0-flash', 'gemini-2.5-flash-latest',
-          'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-pro'
+          'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite',
+          'gemini-1.5-flash', 'gemini-1.5-pro'
         ];
         const available: string[] = (listData.models || [])
           .filter((m: any) => (m.supportedGenerationMethods || []).includes('generateContent'))
@@ -211,55 +211,56 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
       onNavigate('analytics');
       return "Opening analytics report & recurring issues data.";
     }
-    if (text.includes('system monitor') || text.includes('openvino status') || text.includes('ai monitor') || text === 'ai monitor') {
+    if (text.includes('system monitor') || text.includes('ai monitor') || text.includes('status ai') || text.includes('layanan ai') || text === 'ai monitor') {
       onNavigate('ai-monitor');
-      return "Navigating to the AI System Monitor and OpenVINO hardware dashboard.";
+      return "Membuka AI Service Monitor (status layanan YOLO11 dan log keputusan AI).";
     }
-    if (text.includes('settings') || text.includes('config')) {
+    if (text.includes('settings') || text.includes('config') || text.includes('pengaturan')) {
       onNavigate('settings');
-      return "Navigating to operator configuration settings.";
+      return "Membuka halaman pengaturan operator.";
     }
 
     // 2. Action Commands
-    if (text.includes('upload photo') || text.includes('new report') || text.includes('submit photo')) {
+    if (text.includes('upload photo') || text.includes('new report') || text.includes('submit photo') || text.includes('unggah foto')) {
       if (onOpenUploadModal) {
         onOpenUploadModal();
-        return "Opening the file upload dialog. You can select a road photo for OpenVINO IR model inference.";
+        return "Membuka dialog unggah foto. Foto akan disimpan sebagai laporan dan dianalisis model YOLO11.";
       }
-      return "Upload photo modal is currently unavailable.";
+      return "Dialog unggah foto tidak tersedia.";
     }
-    if (text.includes('reset data') || text.includes('clear telemetry') || text.includes('clean data')) {
-      if (onResetDemoData) {
-        onResetDemoData();
-        return "All active incidents and maintenance tasks have been reset to default values.";
+    if (text.includes('reset data') || text.includes('refresh') || text.includes('muat ulang') || text.includes('reload')) {
+      if (onRefreshData) {
+        onRefreshData();
+        return "Data terbaru sedang dimuat ulang dari server.";
       }
-      return "Reset action not linked.";
+      return "Aksi muat ulang tidak terhubung.";
     }
 
     // 3. Question Answering / Stats Queries
-    if (text.includes('how many incidents') || text.includes('incident count') || text.includes('active reports')) {
+    if (text.includes('how many incidents') || text.includes('incident count') || text.includes('active reports') || text.includes('berapa insiden') || text.includes('jumlah laporan')) {
       const highCount = events.filter((e) => e.priority === 'HIGH').length;
-      return `Currently, there are ${events.length} active road incidents reported. Of these, ${highCount} are classified as HIGH priority requiring immediate intervention.`;
+      return `Saat ini ada ${events.length} insiden/laporan aktif. ${highCount} di antaranya berprioritas HIGH dan perlu penanganan segera.`;
     }
 
-    if (text.includes('openvino') || text.includes('hardware') || text.includes('npu') || text.includes('gpu')) {
-      return "Intel® OpenVINO™ Execution Status: 3 neural pipelines running on Edge gateways. Intel AI Boost NPU load: 68% (128 FPS @ 4.2ms). Intel Arc GPU load: 42% (320 FPS @ 1.8ms). Performance boost is average 4.2x over baseline CPU.";
+    if (text.includes('openvino') || text.includes('hardware') || text.includes('npu') || text.includes('gpu') || text.includes('ai service') || text.includes('status sistem')) {
+      onNavigate('ai-monitor');
+      return "Membuka AI Service Monitor. Stack saat ini adalah YOLO11 via FastAPI; metrik hardware diambil langsung dari layanan, bukan angka statis.";
     }
 
-    if (text.includes('highest severity') || text.includes('worst incident') || text.includes('worst road')) {
+    if (text.includes('highest severity') || text.includes('worst incident') || text.includes('worst road') || text.includes('paling parah')) {
       const highest = [...events].sort((a, b) => b.severityScore - a.severityScore)[0];
       if (highest) {
-        return `The most critical incident is "${highest.title}" at ${highest.location} with an AI severity score of ${highest.severityScore}%. Recommended Action: ${highest.recommendedAction}`;
+        return `Insiden paling kritis adalah "${highest.title}" di ${highest.location} dengan skor keparahan ${highest.severityScore}/100. Rekomendasi: ${highest.recommendedAction}`;
       }
-      return "No active incidents found to inspect.";
+      return "Belum ada insiden aktif untuk diperiksa.";
     }
 
-    if (text.includes('hello') || text.includes('hi ') || text === 'hi') {
-      return "Hello! I am your AI assistant. You can control this entire dashboard by voice. Speak commands like 'show map' or 'system status'.";
+    if (text.includes('hello') || text.includes('hi ') || text === 'hi' || text.includes('halo')) {
+      return "Halo! Saya Co-Pilot SiLajur. Anda bisa meminta 'tampilkan peta', 'status ai', atau bertanya 'berapa insiden'.";
     }
 
     // Default Fallback Response
-    return `I received: "${rawText}". I didn't match a direct voice command. Try saying: 'show map', 'go to overview', 'system status', or 'upload photo'.`;
+    return `Saya menerima: "${rawText}". Perintah tidak dikenali. Coba: 'tampilkan peta', 'status ai', 'berapa insiden', atau 'unggah foto'.`;
   };
 
   return (
@@ -268,7 +269,7 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
       <button
         onClick={() => setIsOpen(!isOpen)}
         className="fixed bottom-6 right-6 z-[2000] w-12 h-12 rounded-full bg-gradient-to-r from-blue-750 to-blue-600 hover:from-blue-650 hover:to-blue-550 text-white shadow-2xl flex items-center justify-center transition-all duration-300 transform hover:scale-110 active:scale-95 group border border-blue-500/25"
-        title="Open Intel® Smart City Co-Pilot"
+        title="Buka Co-Pilot SiLajur"
       >
         <div className="absolute inset-0 rounded-full bg-blue-600/35 animate-ping opacity-75 pointer-events-none group-hover:hidden" />
         <Cpu className="w-5.5 h-5.5 group-hover:rotate-12 transition-transform" />
@@ -285,8 +286,8 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
                 <div className="absolute inset-0 w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping opacity-75" />
               </div>
               <div>
-                <h3 className="text-xs font-bold text-white tracking-wide">Intel® Smart City Co-Pilot</h3>
-                <p className="text-[10px] text-blue-400 font-mono">OpenVINO™ Edge Active</p>
+                <h3 className="text-xs font-bold text-white tracking-wide">Co-Pilot SiLajur</h3>
+                <p className="text-[10px] text-blue-400 font-mono">YOLO11 · FastAPI</p>
               </div>
             </div>
             <button
@@ -306,10 +307,10 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
               🗺️ Map View
             </button>
             <button
-              onClick={() => handleSendMessage('system status')}
+              onClick={() => handleSendMessage('status ai')}
               className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 rounded border border-slate-800 flex items-center gap-1 shrink-0"
             >
-              📊 OpenVINO Stats
+              📊 Status AI
             </button>
             <button
               onClick={() => handleSendMessage('upload photo')}
@@ -318,10 +319,10 @@ export const CopilotAssistant: React.FC<CopilotAssistantProps> = ({
               📷 Upload Photo
             </button>
             <button
-              onClick={() => handleSendMessage('reset data')}
-              className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 rounded border border-slate-800 flex items-center gap-1 shrink-0 text-red-400"
+              onClick={() => handleSendMessage('muat ulang')}
+              className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 rounded border border-slate-800 flex items-center gap-1 shrink-0 text-slate-300"
             >
-              🔄 Reset Data
+              🔄 Muat Ulang
             </button>
           </div>
 

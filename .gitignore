@@ -58,3 +58,6 @@ venv/
 *.onnx
 *.ckpt
 !ai_service/weights/*.pt
+
+# Laravel Tinker/PsySH history
+backend/.config/

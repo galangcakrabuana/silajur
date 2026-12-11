@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public Authentication Endpoints (PRD 4.1 - 4.3)
 Route::prefix('auth')->group(function () {
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 });
 
 // Public Citizen Reporting Endpoints (PRD Section 14 & 21)
@@ -40,6 +40,22 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/analyst', [DashboardController::class, 'analyst'])->middleware('role:analyst');
     });
 
+    // Shared analytics (admin, supervisor, analyst) — computed from the DB
+    Route::get('/analytics', [DashboardController::class, 'analytics'])
+        ->middleware('role:admin,supervisor,analyst');
+
+    // Internal read-only report feed for every operational role (used by the
+    // map/dashboard hydration in the SPA). Writing still lives under
+    // /supervisor/citizen-reports with its stricter role guard.
+    Route::get('/internal/reports', [CitizenReportController::class, 'index'])
+        ->middleware('role:admin,supervisor,field_officer,analyst,maintenance_officer');
+
+    // Admin provisioning & health probes
+    Route::prefix('admin')->middleware('role:admin')->group(function () {
+        Route::get('/users', [DashboardController::class, 'users']);
+        Route::get('/health', [DashboardController::class, 'health']);
+    });
+
     // Supervisor Citizen Reports Management (PRD Section 14)
     Route::prefix('supervisor/citizen-reports')->middleware('role:supervisor,admin')->group(function () {
         Route::get('/', [CitizenReportController::class, 'index']);
@@ -48,7 +64,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Maintenance Work Orders Management (PRD Section 15 & 16)
     Route::prefix('maintenance/work-orders')->group(function () {
-        Route::get('/', [MaintenanceTaskController::class, 'index']);
+        Route::get('/', [MaintenanceTaskController::class, 'index'])->middleware('role:admin,supervisor,maintenance_officer');
         Route::post('/', [MaintenanceTaskController::class, 'store'])->middleware('role:supervisor,admin');
         Route::patch('/{id}/status', [MaintenanceTaskController::class, 'updateStatus'])->middleware('role:maintenance_officer,supervisor,admin');
         Route::post('/{id}/verify', [MaintenanceTaskController::class, 'verify'])->middleware('role:supervisor,admin');

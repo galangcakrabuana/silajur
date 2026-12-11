@@ -70,9 +70,7 @@ export const MapView: React.FC<MapViewProps> = ({
   onNavigate,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeLayer, setActiveLayer] = useState<'all' | 'traffic' | 'sensors' | 'hazards'>('all');
   const [basemapStyle, setBasemapStyle] = useState<'osm' | 'carto_light' | 'carto_dark' | 'satellite'>('osm');
-  const [is3DMode, setIs3DMode] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
   const [showLayerPanel, setShowLayerPanel] = useState(false);
 
@@ -179,13 +177,16 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) || events[0];
 
-  // Smoothly center and zoom to selected event
+  // Recenter only when the user explicitly selects a different event, not on
+  // every data refresh (which previously yanked the map back to the marker).
   useEffect(() => {
-    if (selectedEvent?.mapCoordinates?.lat && selectedEvent?.mapCoordinates?.lng) {
-      setMapCenter([selectedEvent.mapCoordinates.lat, selectedEvent.mapCoordinates.lng]);
+    const evt = events.find((e) => e.id === selectedEventId);
+    if (evt?.mapCoordinates?.lat != null && evt?.mapCoordinates?.lng != null) {
+      setMapCenter([evt.mapCoordinates.lat, evt.mapCoordinates.lng]);
       setMapZoom(15);
     }
-  }, [selectedEventId, selectedEvent]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEventId]);
 
   const handleRecenter = () => {
     setMapCenter([-7.275, 112.745]);
@@ -224,14 +225,6 @@ export const MapView: React.FC<MapViewProps> = ({
     });
   };
 
-  const mapStyle = is3DMode ? {
-    transform: 'perspective(600px) rotateX(25deg) translateY(-20px) scale(1.05)',
-    transition: 'transform 0.5s ease-out',
-  } : {
-    transform: 'none',
-    transition: 'transform 0.5s ease-out',
-  };
-
   return (
     <div id="map-monitor-view" className="relative w-full h-[calc(100vh-4rem-3.5rem)] bg-slate-950 overflow-hidden flex flex-col">
       {/* Top Floating Action Bar */}
@@ -258,15 +251,6 @@ export const MapView: React.FC<MapViewProps> = ({
 
         {/* Mode Switchers */}
         <div className="pointer-events-auto flex items-center gap-2 bg-[#0F172A]/90 backdrop-blur-md rounded-lg border border-slate-700 p-1 shadow-xl">
-          <button
-            onClick={() => setIs3DMode(!is3DMode)}
-            className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
-              is3DMode ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            {is3DMode ? '3D Oblique' : '2D Planar'}
-          </button>
-          <div className="w-px h-4 bg-slate-700" />
           <button
             onClick={() => setShowLayerPanel(!showLayerPanel)}
             className={`px-2.5 py-1 rounded text-xs flex items-center gap-1.5 font-medium transition-colors ${
@@ -326,53 +310,6 @@ export const MapView: React.FC<MapViewProps> = ({
                 className="text-blue-600"
               />
               <span>Citra Satelit (Esri World Imagery)</span>
-            </label>
-          </div>
-
-          <div className="font-bold text-white mb-2 pb-1 border-b border-slate-800 flex items-center justify-between">
-            <span>Layer Data Telemetri</span>
-            <span className="text-[10px] text-blue-400 font-mono">4 Aktif</span>
-          </div>
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-2 cursor-pointer hover:text-white">
-              <input 
-                type="radio" 
-                checked={activeLayer === 'all'} 
-                onChange={() => setActiveLayer('all')}
-                name="maplayer" 
-                className="text-blue-600"
-              />
-              <span>Semua Lapisan</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer hover:text-white">
-              <input 
-                type="radio" 
-                checked={activeLayer === 'hazards'} 
-                onChange={() => setActiveLayer('hazards')}
-                name="maplayer" 
-                className="text-blue-600"
-              />
-              <span>Zona Bahaya Kerusakan</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer hover:text-white">
-              <input 
-                type="radio" 
-                checked={activeLayer === 'traffic'} 
-                onChange={() => setActiveLayer('traffic')}
-                name="maplayer" 
-                className="text-blue-600"
-              />
-              <span>Kepadatan Arus Lalu Lintas</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer hover:text-white">
-              <input 
-                type="radio" 
-                checked={activeLayer === 'sensors'} 
-                onChange={() => setActiveLayer('sensors')}
-                name="maplayer" 
-                className="text-blue-600"
-              />
-              <span>Sensor & Node Kamera Fisik</span>
             </label>
           </div>
 
@@ -453,10 +390,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
       {/* Main Interactive Map Viewport */}
       <div className="relative flex-1 w-full min-h-[500px] h-full select-none overflow-hidden">
-        <div
-          className="absolute inset-0 transition-all duration-500 ease-out"
-          style={mapStyle}
-        >
+        <div className="absolute inset-0">
           <MapContainer
             center={mapCenter}
             zoom={mapZoom}
@@ -505,7 +439,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
             {/* Render Map Markers dari Laporan Warga Riil */}
             {filteredEvents.map((evt) => {
-              if (!evt.mapCoordinates?.lat || !evt.mapCoordinates?.lng) return null;
+              if (evt.mapCoordinates?.lat == null || evt.mapCoordinates?.lng == null) return null;
               const isSelected = evt.id === selectedEventId;
               return (
                 <Marker

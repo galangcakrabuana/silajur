@@ -38,7 +38,20 @@ class MaintenanceTaskController extends Controller
 
         $report = CitizenReport::findOrFail($validated['citizen_report_id']);
 
-        $woCode = 'WO-' . date('Y') . '-' . str_pad((string) (MaintenanceTask::count() + 1), 4, '0', STR_PAD_LEFT);
+        // Idempotency guard: a citizen report must only ever produce one WO.
+        $existing = MaintenanceTask::where('citizen_report_id', $report->id)->first();
+        if ($existing) {
+            return response()->json([
+                'success' => false,
+                'message' => "Laporan {$report->tracking_code} sudah memiliki Surat Perintah Kerja ({$existing->work_order_code}).",
+                'data' => $existing,
+            ], 409);
+        }
+
+        // Build the code from max(id) instead of count() so deletions cannot
+        // produce a duplicate code that violates the unique constraint.
+        $nextNumber = ((int) MaintenanceTask::max('id')) + 1;
+        $woCode = 'WO-' . date('Y') . '-' . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
 
         $task = MaintenanceTask::create([
             'work_order_code' => $woCode,
@@ -79,6 +92,26 @@ class MaintenanceTaskController extends Controller
         ]);
 
         $task = MaintenanceTask::findOrFail($id);
+
+        // Enforce a small, explicit state machine instead of allowing any
+        // status jump (e.g. Resolved straight from Pending).
+        $allowedTransitions = [
+            'Pending' => ['In progress'],
+            'In progress' => ['Verification Pending'],
+            'Rejected' => ['In progress'],
+            'Verification Pending' => [],
+            'Resolved' => [],
+        ];
+
+        if ($task->status !== $request->status
+            && ! in_array($request->status, $allowedTransitions[$task->status] ?? [], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Transisi status tidak valid: {$task->status} → {$request->status}.",
+                'allowed_from_current_status' => $allowedTransitions[$task->status] ?? [],
+            ], 422);
+        }
+
         $task->status = $request->status;
 
         if ($request->status === 'In progress' && ! $task->started_at) {
@@ -125,6 +158,13 @@ class MaintenanceTaskController extends Controller
 
         $task = MaintenanceTask::findOrFail($id);
 
+        if ($task->status !== 'Verification Pending') {
+            return response()->json([
+                'success' => false,
+                'message' => "Hanya Work Order berstatus 'Verification Pending' yang dapat diverifikasi. Status saat ini: {$task->status}.",
+            ], 422);
+        }
+
         if ($request->approved) {
             $task->status = 'Resolved';
             if ($task->citizenReport) {
@@ -133,8 +173,12 @@ class MaintenanceTaskController extends Controller
                 $task->citizenReport->save();
             }
         } else {
-            $task->status = 'Rejected';
+            // Send the job back to the crew instead of leaving it in a
+            // terminal "Rejected" state with no available next action.
+            $task->status = 'In progress';
+            $task->completed_at = null;
             if ($task->citizenReport) {
+                $task->citizenReport->status = 'Accepted';
                 $task->citizenReport->admin_notes = 'Hasil perbaikan memerlukan perbaikan ulang oleh tim lapangan: ' . ($request->notes ?? '');
                 $task->citizenReport->save();
             }

@@ -1,9 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { MenuView, RoadEvent, MaintenanceTask, EventStatus, AuthUser } from './types';
-import { 
-  INITIAL_EVENTS, 
-  INITIAL_MAINTENANCE_TASKS 
-} from './data/mockData';
+import { useState, useEffect } from 'react';
+import {
+  MenuView,
+  RoadEvent,
+  MaintenanceTask,
+  EventStatus,
+  AuthUser,
+  Priority,
+  ReportCategory,
+  CitizenReportRecord,
+  WorkOrderRecord,
+} from './types';
 import { SideNavBar } from './components/layout/SideNavBar';
 import { TopHeader } from './components/layout/TopHeader';
 import { Footer } from './components/layout/Footer';
@@ -24,10 +30,114 @@ import { AnalyticsView } from './components/menus/AnalyticsView';
 import { AIMonitorView } from './components/menus/AIMonitorView';
 import { SettingsView } from './components/menus/SettingsView';
 import { CreateWorkOrderModal } from './components/modals/CreateWorkOrderModal';
-import { NewTaskModal } from './components/modals/NewTaskModal';
 import { UploadPhotoModal } from './components/modals/UploadPhotoModal';
 import { CheckCircle2, X } from 'lucide-react';
 import { CopilotAssistant } from './components/layout/CopilotAssistant';
+
+const CATEGORIES: ReportCategory[] = [
+  'water',
+  'pothole',
+  'debris',
+  'guardrail',
+  'signal',
+  'sensor',
+  'cracking',
+  'other',
+];
+
+const TASK_STATUSES: EventStatus[] = [
+  'Pending',
+  'In progress',
+  'Verification Pending',
+  'Resolved',
+  'Rejected',
+];
+
+function toPriority(value: string | null | undefined): Priority {
+  const normalized = (value || '').toUpperCase();
+  return normalized === 'HIGH' || normalized === 'LOW' ? normalized : 'MEDIUM';
+}
+
+function mapReportStatus(status: string): EventStatus {
+  switch (status) {
+    case 'Accepted':
+    case 'Linked to Event':
+      return 'In progress';
+    case 'Closed':
+      return 'Resolved';
+    case 'Rejected':
+      return 'Rejected';
+    default:
+      return 'Awaiting Review';
+  }
+}
+
+function mapTaskStatus(status: string): EventStatus {
+  return (TASK_STATUSES as string[]).includes(status)
+    ? (status as EventStatus)
+    : 'Pending';
+}
+
+function mapReportToEvent(report: CitizenReportRecord): RoadEvent {
+  const severity = (report.severity || 'UNKNOWN').toUpperCase();
+  const priority: Priority =
+    severity === 'HIGH' ? 'HIGH' : severity === 'LOW' || severity === 'UNKNOWN' ? 'LOW' : 'MEDIUM';
+
+  const category = (
+    CATEGORIES.includes(report.category as ReportCategory) ? report.category : 'other'
+  ) as ReportCategory;
+
+  const detections = report.ai_detection_results?.detections ?? [];
+  const confidence = report.ai_confidence != null ? Math.round(report.ai_confidence * 100) : 0;
+
+  return {
+    id: report.tracking_code,
+    reportId: report.id,
+    title: `Laporan Warga: ${(report.ai_predicted_class || report.category || 'JALAN').toUpperCase()}`,
+    location: report.location,
+    city: 'Surabaya',
+    priority,
+    timeAgo: new Date(report.created_at).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    timestamp: report.created_at,
+    category,
+    assignedTeam: 'Tim Reaksi Cepat PU',
+    status: mapReportStatus(report.status),
+    confidence,
+    observedMinutes: 0,
+    corroboratingReports: 1,
+    trafficExposure: priority === 'HIGH' ? 'High' : priority === 'LOW' ? 'Low' : 'Medium',
+    cameraFeedUrl: report.media_path ? `/storage/${report.media_path}` : '',
+    aiDetections: detections,
+    description: report.description,
+    severityScore: report.severity_score ?? 0,
+    recommendedAction: report.admin_notes || 'Menunggu verifikasi lapangan dari dinas terkait.',
+    responsibleTeam: 'Dinas Sumber Daya Air & Bina Marga Kota Surabaya',
+    mapCoordinates: {
+      x: 0,
+      y: 0,
+      lat: report.latitude != null ? Number(report.latitude) : undefined,
+      lng: report.longitude != null ? Number(report.longitude) : undefined,
+    },
+  };
+}
+
+function mapWorkOrderToTask(workOrder: WorkOrderRecord): MaintenanceTask {
+  return {
+    id: String(workOrder.id),
+    backendId: workOrder.id,
+    workOrderCode: workOrder.work_order_code,
+    issue: workOrder.issue,
+    priority: toPriority(workOrder.priority),
+    assignedTeam: workOrder.assigned_team,
+    status: mapTaskStatus(workOrder.status),
+    lastUpdate: new Date(workOrder.created_at).toLocaleString('id-ID'),
+    category: workOrder.category,
+    location: workOrder.location,
+  };
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
@@ -37,15 +147,13 @@ export default function App() {
   const [currentView, setCurrentView] = useState<MenuView>(() => {
     return localStorage.getItem('auth_token') ? 'overview' : 'landing';
   });
-  const [events, setEvents] = useState<RoadEvent[]>(INITIAL_EVENTS);
-  const [tasks, setTasks] = useState<MaintenanceTask[]>(INITIAL_MAINTENANCE_TASKS);
+  const [events, setEvents] = useState<RoadEvent[]>([]);
+  const [tasks, setTasks] = useState<MaintenanceTask[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<RoadEvent | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [demoMode, setDemoMode] = useState(false);
 
   // Modals state
   const [isWorkOrderModalOpen, setIsWorkOrderModalOpen] = useState(false);
-  const [isNewTaskModalOpen, setIsNewTaskModalOpen] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [modalTargetEvent, setModalTargetEvent] = useState<RoadEvent | null>(null);
 
@@ -57,68 +165,68 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Fetch real citizen reports from backend and sync to events/map
-  useEffect(() => {
-    const fetchRealCitizenReports = async () => {
-      try {
-        const token = localStorage.getItem('auth_token');
-        const res = await fetch('/api/v1/supervisor/citizen-reports', {
-          headers: token ? {
-            'Authorization': `Bearer ${token}`,
-            'Accept': 'application/json',
-          } : {
-            'Accept': 'application/json',
-          }
-        });
-        if (!res.ok) return;
-        const text = await res.text();
-        if (!text) return;
-        const data = JSON.parse(text);
-        if (data.success && Array.isArray(data.data)) {
-          const mappedEvents: RoadEvent[] = data.data.map((r: any) => ({
-            id: r.tracking_code,
-            title: `Laporan Warga: ${(r.ai_predicted_class || r.category || 'JALAN').toUpperCase()}`,
-            location: r.location,
-            city: 'Surabaya',
-            priority: r.severity === 'HIGH' ? 'HIGH' : (r.severity === 'LOW' ? 'LOW' : 'MEDIUM'),
-            timeAgo: new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            timestamp: r.created_at,
-            category: (r.ai_predicted_class || r.category) as any,
-            assignedTeam: 'Tim Reaksi Cepat PU',
-            status: r.status === 'Accepted' ? 'In progress' : (r.status === 'Closed' ? 'Resolved' : 'Awaiting Review'),
-            confidence: r.ai_confidence ? Math.round(r.ai_confidence * 100) : 85,
-            observedMinutes: 1,
-            corroboratingReports: 1,
-            trafficExposure: 'High',
-            cameraFeedUrl: r.media_path ? `/storage/${r.media_path}` : 'https://images.unsplash.com/photo-1584467735815-f778f274e296?auto=format&fit=crop&w=800&q=80',
-            description: r.description,
-            severityScore: r.severity_score || 80,
-            persistenceScore: 60,
-            recurrenceScore: 40,
-            exposureScore: 80,
-            corroborationScore: 75,
-            recommendedAction: r.admin_notes || 'Menunggu verifikasi lapangan dari dinas terkait.',
-            responsibleTeam: 'Dinas Sumber Daya Air & Bina Marga Kota Surabaya',
-            mapCoordinates: {
-              x: 50,
-              y: 50,
-              lat: r.latitude ? Number(r.latitude) : -7.2601,
-              lng: r.longitude ? Number(r.longitude) : 112.7388
-            }
-          }));
+  const authHeaders = (): Record<string, string> => {
+    const token = localStorage.getItem('auth_token');
+    return token
+      ? { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+      : { Accept: 'application/json' };
+  };
 
-          setEvents(mappedEvents);
-          if (mappedEvents.length > 0) {
-            setSelectedEvent(mappedEvents[0]);
+  const loadData = async () => {
+    if (!currentUser) {
+      setEvents([]);
+      setTasks([]);
+      setSelectedEvent(null);
+      return;
+    }
+
+    const role = currentUser.roles?.[0]?.name;
+
+    // Reports are readable by every operational role.
+    try {
+      const res = await fetch('/api/v1/internal/reports', { headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data)) {
+          const mapped = (data.data as CitizenReportRecord[]).map(mapReportToEvent);
+          setEvents(mapped);
+          setSelectedEvent((prev) => {
+            if (prev) return mapped.find((e) => e.id === prev.id) ?? mapped[0] ?? null;
+            return mapped[0] ?? null;
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Gagal memuat laporan warga:', err);
+    }
+
+    // Work orders are only readable by these roles.
+    if (role === 'admin' || role === 'supervisor' || role === 'maintenance_officer') {
+      try {
+        const res = await fetch('/api/v1/maintenance/work-orders', { headers: authHeaders() });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && Array.isArray(data.data)) {
+            setTasks((data.data as WorkOrderRecord[]).map(mapWorkOrderToTask));
           }
         }
       } catch (err) {
-        console.warn('Could not fetch citizen reports for map sync:', err);
+        console.warn('Gagal memuat work order:', err);
       }
-    };
+    } else {
+      setTasks([]);
+    }
+  };
 
-    fetchRealCitizenReports();
-  }, [currentView]);
+  useEffect(() => {
+    loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, currentView]);
+
+  const handleRefreshData = async () => {
+    await loadData();
+    showToast('Data terbaru berhasil dimuat ulang.', 'info');
+  };
 
   // Handlers
   const handleSelectEvent = (event: RoadEvent) => {
@@ -132,69 +240,63 @@ export default function App() {
     setIsWorkOrderModalOpen(true);
   };
 
-  const handleCreateWorkOrder = (newTask: MaintenanceTask) => {
-    setTasks((prev) => [newTask, ...prev]);
-    setEvents((prev) =>
-      prev.map((e) =>
-        e.title === newTask.issue ? { ...e, status: 'In progress' } : e
-      )
-    );
-    showToast(`Work Order Issued: ${newTask.id} assigned to ${newTask.assignedTeam}`);
+  const handleWorkOrderCreated = async () => {
+    await loadData();
+    showToast('Surat Perintah Kerja (WO) berhasil diterbitkan.');
   };
 
-  const handleCreateTask = (newTask: MaintenanceTask) => {
-    setTasks((prev) => [newTask, ...prev]);
-    showToast(`Repair Task Created: ${newTask.id} added to Surabaya queue`);
+  const handleObservationSubmitted = async () => {
+    await loadData();
+    showToast('Laporan berhasil disimpan dan dianalisis AI.');
   };
 
-  const handleUpdateTaskStatus = (taskId: string, newStatus: EventStatus) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId ? { ...t, status: newStatus, lastUpdate: 'Just now' } : t
-      )
-    );
-    showToast(`Task ${taskId} status changed to ${newStatus}`);
-  };
-
-  const handleAcknowledgeEvent = (eventId: string) => {
-    setEvents((prev) =>
-      prev.map((e) =>
-        e.id === eventId ? { ...e, status: 'In progress' } : e
-      )
-    );
-    showToast(`Incident ${eventId} acknowledged by Surabaya Operator #042`);
-  };
-
-  const handleUpdateEventPhoto = (eventId: string, newPhotoUrl: string) => {
-    setEvents((prev) =>
-      prev.map((e) =>
-        e.id === eventId ? { ...e, cameraFeedUrl: newPhotoUrl } : e
-      )
-    );
-    if (selectedEvent.id === eventId) {
-      setSelectedEvent((prev) => ({ ...prev, cameraFeedUrl: newPhotoUrl }));
+  const handleUpdateTaskStatus = async (taskId: string, newStatus: EventStatus) => {
+    try {
+      const res = await fetch(`/api/v1/maintenance/work-orders/${taskId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Gagal memperbarui status work order.', 'info');
+        return;
+      }
+      await loadData();
+      showToast(`Status work order diperbarui menjadi ${newStatus}.`);
+    } catch {
+      showToast('Gagal memperbarui status work order.', 'info');
     }
-    showToast(`Incident photo ${eventId} updated successfully`);
   };
 
-  const handleUploadPhotoSuccess = (newEvent: RoadEvent) => {
-    setEvents((prev) => [newEvent, ...prev]);
-    setSelectedEvent(newEvent);
-    setCurrentView('events');
-    showToast(`Surabaya Photo Uploaded & AI Analyzed: ${newEvent.title}`);
+  const handleAcknowledgeEvent = async (eventId: string) => {
+    const target = events.find((e) => e.id === eventId);
+    if (!target?.reportId) {
+      showToast('Tiket ini tidak terhubung ke laporan database.', 'info');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/v1/supervisor/citizen-reports/${target.reportId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ status: 'Under Review' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        showToast('Hanya supervisor/admin yang dapat mengubah status tiket.', 'info');
+        return;
+      }
+      await loadData();
+      showToast(`Tiket ${eventId} ditandai sedang ditinjau.`);
+    } catch {
+      showToast('Gagal memperbarui status tiket.', 'info');
+    }
   };
 
-  const handleResetDemoData = () => {
-    setEvents([]);
-    setTasks([]);
-    setSelectedEvent(null);
-    showToast('Data dikosongkan.');
-  };
-
-  const handleLoginSuccess = (user: AuthUser, token: string) => {
+  const handleLoginSuccess = (user: AuthUser, _token: string) => {
     setCurrentUser(user);
     const roleName = user.roles?.[0]?.name;
-    // Map initial role landing according to PRD Section 3 & 4.3
     if (roleName === 'field_officer') {
       setCurrentView('map');
     } else if (roleName === 'maintenance_officer') {
@@ -212,15 +314,15 @@ export default function App() {
     if (token) {
       fetch('/api/v1/auth/logout', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Accept': 'application/json',
-        },
+        headers: authHeaders(),
       }).catch(() => {});
     }
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_user');
     setCurrentUser(null);
+    setEvents([]);
+    setTasks([]);
+    setSelectedEvent(null);
     setCurrentView('portal-select');
     showToast('Sesi Anda telah berakhir.');
   };
@@ -248,11 +350,7 @@ export default function App() {
 
   // If user is on public citizen report view (PRD Section 14)
   if (currentView === 'report') {
-    return (
-      <PublicReportView
-        onBackToLanding={() => setCurrentView('portal-select')}
-      />
-    );
+    return <PublicReportView onBackToLanding={() => setCurrentView('portal-select')} />;
   }
 
   // If user is on landing view, render full-screen presentation
@@ -268,6 +366,8 @@ export default function App() {
     );
   }
 
+  const roleName = currentUser?.roles?.[0]?.name;
+
   return (
     <div className="min-h-screen bg-[#f9f9ff] flex flex-col font-['Inter',sans-serif]">
       {/* Mobile Drawer Overlay */}
@@ -276,10 +376,7 @@ export default function App() {
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs md:hidden"
           onClick={() => setIsMobileMenuOpen(false)}
         >
-          <div
-            className="w-64 h-full bg-[#131b2e]"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="w-64 h-full bg-[#131b2e]" onClick={(e) => e.stopPropagation()}>
             <SideNavBar
               currentView={currentView}
               onSelectView={(view) => {
@@ -311,70 +408,37 @@ export default function App() {
           currentView={currentView}
           onSelectView={(view) => setCurrentView(view)}
           onToggleMobileMenu={() => setIsMobileMenuOpen(true)}
-          demoMode={demoMode}
-          onToggleDemoMode={() => {
-            setDemoMode(!demoMode);
-            showToast(demoMode ? 'Simulation paused' : 'Telemetry stream active');
-          }}
-          onResetDemoData={handleResetDemoData}
+          currentUser={currentUser}
+          events={events}
           onOpenUploadModal={() => setIsUploadModalOpen(true)}
         />
 
         {/* View Switcher based on Role & Current View */}
         <main className="flex-1 flex flex-col">
-          {currentUser?.roles?.[0]?.name === 'admin' && currentView === 'overview' ? (
+          {roleName === 'admin' && currentView === 'overview' ? (
             <AdminDashboard currentUser={currentUser} />
-          ) : currentUser?.roles?.[0]?.name === 'analyst' && (currentView === 'overview' || currentView === 'analytics') ? (
+          ) : roleName === 'analyst' && (currentView === 'overview' || currentView === 'analytics') ? (
             <AnalystDashboard currentUser={currentUser} />
-          ) : currentUser?.roles?.[0]?.name === 'field_officer' && (currentView === 'overview' || currentView === 'map') ? (
+          ) : roleName === 'field_officer' && currentView === 'overview' ? (
             <FieldDashboard
               events={events}
               currentUser={currentUser}
-              onNewObservation={(obs) => {
-                const newEvt: RoadEvent = {
-                  id: `EVT-${Math.floor(1000 + Math.random() * 9000)}`,
-                  title: obs.title || 'Laporan Lapangan Baru',
-                  location: obs.location || 'Surabaya',
-                  city: 'Surabaya',
-                  priority: obs.priority || 'HIGH',
-                  timeAgo: 'Baru saja',
-                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                  category: obs.category || 'pothole',
-                  assignedTeam: 'Tim Reaksi Cepat PU',
-                  status: 'Awaiting Review',
-                  confidence: 0.94,
-                  observedMinutes: 1,
-                  corroboratingReports: 1,
-                  trafficExposure: 'High',
-                  cameraFeedUrl: 'https://images.unsplash.com/photo-1584467735815-f778f274e296?auto=format&fit=crop&w=800&q=80',
-                  description: obs.description || '',
-                  severityScore: 82,
-                  persistenceScore: 70,
-                  recurrenceScore: 60,
-                  exposureScore: 85,
-                  corroborationScore: 90,
-                  recommendedAction: 'Perlu verifikasi teknis supervisor',
-                  responsibleTeam: 'Dinas Sumber Daya Air & Bina Marga',
-                  mapCoordinates: { x: 50, y: 50, lat: -7.275, lng: 112.745 },
-                };
-                setEvents((prev) => [newEvt, ...prev]);
-                showToast('Laporan observasi berhasil dikirim ke antrean pusat');
-              }}
+              onSubmitted={handleObservationSubmitted}
             />
-          ) : currentUser?.roles?.[0]?.name === 'maintenance_officer' && (currentView === 'overview' || currentView === 'maintenance') ? (
+          ) : roleName === 'maintenance_officer' && (currentView === 'overview' || currentView === 'maintenance') ? (
             <MaintenanceDashboard
               tasks={tasks}
               currentUser={currentUser}
               onUpdateStatus={handleUpdateTaskStatus}
             />
-          ) : currentUser?.roles?.[0]?.name === 'supervisor' && currentView === 'overview' ? (
+          ) : roleName === 'supervisor' && currentView === 'overview' ? (
             <SupervisorDashboard
               events={events}
-              tasks={tasks}
               currentUser={currentUser}
               onNavigate={(view) => setCurrentView(view)}
               onSelectEvent={handleSelectEvent}
               onOpenWorkOrderModal={handleOpenWorkOrderModal}
+              onDataChanged={loadData}
             />
           ) : (
             <>
@@ -386,7 +450,7 @@ export default function App() {
                   onOpenUploadModal={() => setIsUploadModalOpen(true)}
                   activeCount={events.length}
                   highPriorityCount={events.filter((e) => e.priority === 'HIGH').length}
-                  inMaintCount={tasks.filter((t) => t.status === 'In progress').length}
+                  inMaintCount={tasks.filter((t) => t.status === 'In progress' || t.status === 'Verification Pending').length}
                   resolvedCount={tasks.filter((t) => t.status === 'Resolved').length}
                 />
               )}
@@ -408,7 +472,7 @@ export default function App() {
                     onSelectEvent={(e) => setSelectedEvent(e)}
                     onOpenWorkOrderModal={handleOpenWorkOrderModal}
                     onAcknowledgeEvent={handleAcknowledgeEvent}
-                    onUpdateEventPhoto={handleUpdateEventPhoto}
+                    canManage={roleName === 'admin' || roleName === 'supervisor'}
                   />
                 ) : (
                   <div className="p-8 text-center text-slate-500 font-['Inter',sans-serif]">
@@ -425,30 +489,13 @@ export default function App() {
                 )
               )}
 
-              {currentView === 'maintenance' && (
-                <MaintenanceView
-                  tasks={tasks}
-                  onOpenNewTaskModal={() => setIsNewTaskModalOpen(true)}
-                  onUpdateTaskStatus={handleUpdateTaskStatus}
-                />
-              )}
+              {currentView === 'maintenance' && <MaintenanceView tasks={tasks} />}
 
-              {currentView === 'analytics' && (
-                <AnalyticsView
-                  onInspectLocation={(loc) => {
-                    showToast(`Inspecting location: ${loc}`);
-                    setCurrentView('map');
-                  }}
-                />
-              )}
+              {currentView === 'analytics' && <AnalyticsView />}
 
-              {currentView === 'ai-monitor' && (
-                <AIMonitorView />
-              )}
+              {currentView === 'ai-monitor' && <AIMonitorView />}
 
-              {currentView === 'settings' && (
-                <SettingsView />
-              )}
+              {currentView === 'settings' && <SettingsView currentUser={currentUser} />}
             </>
           )}
         </main>
@@ -464,27 +511,21 @@ export default function App() {
           setModalTargetEvent(null);
         }}
         event={modalTargetEvent}
-        onSubmit={handleCreateWorkOrder}
-      />
-
-      <NewTaskModal
-        isOpen={isNewTaskModalOpen}
-        onClose={() => setIsNewTaskModalOpen(false)}
-        onSubmit={handleCreateTask}
+        onSubmit={handleWorkOrderCreated}
       />
 
       <UploadPhotoModal
         isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)}
-        onUploadSuccess={handleUploadPhotoSuccess}
+        onSuccess={handleObservationSubmitted}
       />
 
-      <CopilotAssistant 
+      <CopilotAssistant
         currentView={currentView}
         onNavigate={setCurrentView}
         events={events}
         onOpenUploadModal={() => setIsUploadModalOpen(true)}
-        onResetDemoData={handleResetDemoData}
+        onRefreshData={handleRefreshData}
         onTriggerToast={(msg) => showToast(msg, 'info')}
       />
 
