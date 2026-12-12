@@ -180,4 +180,56 @@ class ReportWorkflowTest extends TestCase
             ->assertJsonPath('data.totals.reports', 1)
             ->assertJsonPath('data.range_days', 7);
     }
+
+    public function test_report_status_transitions_are_guarded(): void
+    {
+        Http::fake(['*predict*' => Http::response(['success' => true, 'detections' => []], 200)]);
+        $report = CitizenReport::where('tracking_code', $this->submitReport()['tracking_code'])->firstOrFail();
+        $supervisor = User::where('username', 'supervisor')->firstOrFail();
+
+        // Submitted -> Closed is not allowed
+        $this->actingAs($supervisor, 'sanctum')
+            ->patchJson("/api/v1/supervisor/citizen-reports/{$report->id}/status", ['status' => 'Closed'])
+            ->assertStatus(422);
+
+        // Valid path: Submitted -> Under Review -> Accepted -> Closed
+        $this->actingAs($supervisor, 'sanctum')
+            ->patchJson("/api/v1/supervisor/citizen-reports/{$report->id}/status", ['status' => 'Under Review'])
+            ->assertOk();
+        $this->actingAs($supervisor, 'sanctum')
+            ->patchJson("/api/v1/supervisor/citizen-reports/{$report->id}/status", ['status' => 'Accepted'])
+            ->assertOk();
+        $this->actingAs($supervisor, 'sanctum')
+            ->patchJson("/api/v1/supervisor/citizen-reports/{$report->id}/status", ['status' => 'Closed'])
+            ->assertOk();
+
+        // Closed is terminal
+        $this->actingAs($supervisor, 'sanctum')
+            ->patchJson("/api/v1/supervisor/citizen-reports/{$report->id}/status", ['status' => 'Submitted'])
+            ->assertStatus(422);
+    }
+
+    public function test_ai_preview_proxy_requires_auth_and_forwards_inference(): void
+    {
+        Http::fake([
+            '*predict*' => Http::response([
+                'success' => true,
+                'device' => 'cpu',
+                'detections' => [
+                    ['class_id' => 0, 'class_name' => 'pothole', 'confidence' => 0.88, 'box' => [1, 2, 3, 4], 'severity' => 'HIGH'],
+                ],
+            ], 200),
+        ]);
+
+        // Unauthenticated preview is rejected
+        $this->post('/api/v1/ai/preview', ['file' => $this->fakeImage()], ['Accept' => 'application/json'])
+            ->assertStatus(401);
+
+        $supervisor = User::where('username', 'supervisor')->firstOrFail();
+
+        $this->actingAs($supervisor, 'sanctum')
+            ->post('/api/v1/ai/preview', ['file' => $this->fakeImage()], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('detections.0.class_name', 'pothole');
+    }
 }

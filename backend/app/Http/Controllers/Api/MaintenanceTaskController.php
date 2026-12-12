@@ -5,9 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CitizenReport;
 use App\Models\MaintenanceTask;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 
 class MaintenanceTaskController extends Controller
 {
@@ -48,30 +49,42 @@ class MaintenanceTaskController extends Controller
             ], 409);
         }
 
-        // Build the code from max(id) instead of count() so deletions cannot
-        // produce a duplicate code that violates the unique constraint.
-        $nextNumber = ((int) MaintenanceTask::max('id')) + 1;
-        $woCode = 'WO-' . date('Y') . '-' . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
+        try {
+            $task = DB::transaction(function () use ($report, $validated) {
+                // Build the code from max(id) instead of count() so deletions
+                // cannot produce a duplicate code.
+                $nextNumber = ((int) MaintenanceTask::max('id')) + 1;
+                $woCode = 'WO-' . date('Y') . '-' . str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
 
-        $task = MaintenanceTask::create([
-            'work_order_code' => $woCode,
-            'citizen_report_id' => $report->id,
-            'issue' => "Perbaikan: {$report->category} ({$report->location})",
-            'location' => $report->location,
-            'latitude' => $report->latitude,
-            'longitude' => $report->longitude,
-            'category' => $report->category,
-            'priority' => $validated['priority'] ?? 'HIGH',
-            'assigned_team' => $validated['assigned_team'] ?? 'Tim Reaksi Cepat PU',
-            'status' => 'Pending',
-            'notes' => $validated['notes'] ?? $report->description,
-            'before_photo' => $report->media_path,
-        ]);
+                $task = MaintenanceTask::create([
+                    'work_order_code' => $woCode,
+                    'citizen_report_id' => $report->id,
+                    'issue' => "Perbaikan: {$report->category} ({$report->location})",
+                    'location' => $report->location,
+                    'latitude' => $report->latitude,
+                    'longitude' => $report->longitude,
+                    'category' => $report->category,
+                    'priority' => $validated['priority'] ?? 'HIGH',
+                    'assigned_team' => $validated['assigned_team'] ?? 'Tim Reaksi Cepat PU',
+                    'status' => 'Pending',
+                    'notes' => $validated['notes'] ?? $report->description,
+                    'before_photo' => $report->media_path,
+                ]);
 
-        // Update citizen report status
-        $report->status = 'Accepted';
-        $report->admin_notes = "Surat Perintah Kerja {$woCode} telah diterbitkan ke {$task->assigned_team}. Menunggu pelaksanaan lapangan.";
-        $report->save();
+                $report->status = 'Accepted';
+                $report->admin_notes = "Surat Perintah Kerja {$woCode} telah diterbitkan ke {$task->assigned_team}. Menunggu pelaksanaan lapangan.";
+                $report->save();
+
+                return $task;
+            });
+        } catch (QueryException $e) {
+            // Unique(citizen_report_id) or work_order_code collision — most
+            // likely two supervisors submitting at the same time.
+            return response()->json([
+                'success' => false,
+                'message' => 'Work order untuk laporan ini sudah ada atau sedang diproses.',
+            ], 409);
+        }
 
         return response()->json([
             'success' => true,
@@ -112,32 +125,34 @@ class MaintenanceTaskController extends Controller
             ], 422);
         }
 
-        $task->status = $request->status;
+        DB::transaction(function () use ($task, $request) {
+            $task->status = $request->status;
 
-        if ($request->status === 'In progress' && ! $task->started_at) {
-            $task->started_at = now();
-            if ($task->citizenReport) {
-                $task->citizenReport->admin_notes = 'Tim Reaksi Cepat PU sedang melakukan pengerjaan fisik di lokasi.';
-                $task->citizenReport->save();
+            if ($request->status === 'In progress' && ! $task->started_at) {
+                $task->started_at = now();
+                if ($task->citizenReport) {
+                    $task->citizenReport->admin_notes = 'Tim Reaksi Cepat PU sedang melakukan pengerjaan fisik di lokasi.';
+                    $task->citizenReport->save();
+                }
             }
-        }
 
-        if ($request->status === 'Verification Pending') {
-            $task->completed_at = now();
-            if ($request->has('after_photo')) {
-                $task->after_photo = $request->after_photo;
+            if ($request->status === 'Verification Pending') {
+                $task->completed_at = now();
+                if ($request->has('after_photo')) {
+                    $task->after_photo = $request->after_photo;
+                }
+                if ($task->citizenReport) {
+                    $task->citizenReport->admin_notes = 'Pekerjaan fisik selesai dilakukan. Sedang menunggu inspeksi verifikasi pengawas dinas.';
+                    $task->citizenReport->save();
+                }
             }
-            if ($task->citizenReport) {
-                $task->citizenReport->admin_notes = 'Pekerjaan fisik selesai dilakukan. Sedang menunggu inspeksi verifikasi pengawas dinas.';
-                $task->citizenReport->save();
+
+            if ($request->has('notes')) {
+                $task->notes = $request->notes;
             }
-        }
 
-        if ($request->has('notes')) {
-            $task->notes = $request->notes;
-        }
-
-        $task->save();
+            $task->save();
+        });
 
         return response()->json([
             'success' => true,
@@ -165,30 +180,32 @@ class MaintenanceTaskController extends Controller
             ], 422);
         }
 
-        if ($request->approved) {
-            $task->status = 'Resolved';
-            if ($task->citizenReport) {
-                $task->citizenReport->status = 'Closed';
-                $task->citizenReport->admin_notes = 'Pekerjaan perbaikan jalan telah lolos verifikasi akhir pengawas dinas. Laporan ditutup dengan status SELESAI.';
-                $task->citizenReport->save();
+        DB::transaction(function () use ($task, $request) {
+            if ($request->approved) {
+                $task->status = 'Resolved';
+                if ($task->citizenReport) {
+                    $task->citizenReport->status = 'Closed';
+                    $task->citizenReport->admin_notes = 'Pekerjaan perbaikan jalan telah lolos verifikasi akhir pengawas dinas. Laporan ditutup dengan status SELESAI.';
+                    $task->citizenReport->save();
+                }
+            } else {
+                // Send the job back to the crew instead of leaving it in a
+                // terminal "Rejected" state with no available next action.
+                $task->status = 'In progress';
+                $task->completed_at = null;
+                if ($task->citizenReport) {
+                    $task->citizenReport->status = 'Accepted';
+                    $task->citizenReport->admin_notes = 'Hasil perbaikan memerlukan perbaikan ulang oleh tim lapangan: ' . ($request->notes ?? '');
+                    $task->citizenReport->save();
+                }
             }
-        } else {
-            // Send the job back to the crew instead of leaving it in a
-            // terminal "Rejected" state with no available next action.
-            $task->status = 'In progress';
-            $task->completed_at = null;
-            if ($task->citizenReport) {
-                $task->citizenReport->status = 'Accepted';
-                $task->citizenReport->admin_notes = 'Hasil perbaikan memerlukan perbaikan ulang oleh tim lapangan: ' . ($request->notes ?? '');
-                $task->citizenReport->save();
+
+            if ($request->has('notes')) {
+                $task->notes = $request->notes;
             }
-        }
 
-        if ($request->has('notes')) {
-            $task->notes = $request->notes;
-        }
-
-        $task->save();
+            $task->save();
+        });
 
         return response()->json([
             'success' => true,

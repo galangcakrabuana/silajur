@@ -58,9 +58,14 @@ export const UploadPhotoModal: React.FC<UploadPhotoModalProps> = ({
 
     const formData = new FormData();
     formData.append('file', file, file.name);
+    const token = localStorage.getItem('auth_token');
 
     try {
-      const res = await fetch('/api/v1/ai/predict', { method: 'POST', body: formData });
+      const res = await fetch('/api/v1/ai/preview', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
+        body: formData,
+      });
       if (!res.ok) throw new Error(`AI service HTTP ${res.status}`);
       const data = await res.json();
 

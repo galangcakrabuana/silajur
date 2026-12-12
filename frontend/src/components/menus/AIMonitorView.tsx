@@ -38,9 +38,20 @@ export const AIMonitorView: React.FC = () => {
       setIsLoading(true);
 
       try {
-        const res = await fetch('/api/v1/ai/health');
-        if (!res.ok) throw new Error(`AI service HTTP ${res.status}`);
-        setHealth((await res.json()) as AiHealth);
+        const res = await fetch('/api/v1/admin/health', { headers });
+        const json = await res.json().catch(() => ({}));
+        const ai = json?.data?.ai_service;
+
+        if (!res.ok || !json.success || !ai) {
+          throw new Error(ai?.error || `HTTP ${res.status}`);
+        }
+
+        setHealth({
+          status: ai.status,
+          device: ai.device,
+          models: ai.models || {},
+          severity_strategy: ai.severity_strategy,
+        });
         setHealthError(null);
       } catch (err: any) {
         setHealth(null);

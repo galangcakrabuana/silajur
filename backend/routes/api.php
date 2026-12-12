@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\CitizenReportController;
@@ -39,6 +40,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/maintenance', [DashboardController::class, 'maintenance'])->middleware('role:maintenance_officer');
         Route::get('/analyst', [DashboardController::class, 'analyst'])->middleware('role:analyst');
     });
+
+    // Authenticated AI preview proxy (keeps the inference service private)
+    Route::post('/ai/preview', [AiController::class, 'preview']);
 
     // Shared analytics (admin, supervisor, analyst) — computed from the DB
     Route::get('/analytics', [DashboardController::class, 'analytics'])

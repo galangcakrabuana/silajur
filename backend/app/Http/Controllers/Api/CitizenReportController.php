@@ -65,7 +65,12 @@ class CitizenReportController extends Controller
         // ConnectionException escape straight to the outer catch).
         foreach ($candidateUrls as $candidateUrl) {
             try {
-                $aiResponse = Http::timeout((int) config('services.ai.timeout', 15))
+                $aiRequest = Http::timeout((int) config('services.ai.timeout', 15));
+                if ($aiKey = config('services.ai.key')) {
+                    $aiRequest = $aiRequest->withHeaders(['X-API-Key' => $aiKey]);
+                }
+
+                $aiResponse = $aiRequest
                     ->attach('file', $imageContents, $imageName)
                     ->post($candidateUrl);
 
@@ -206,6 +211,27 @@ class CitizenReportController extends Controller
         ]);
 
         $report = CitizenReport::findOrFail($id);
+
+        // Keep the report lifecycle consistent. A closed ticket must not jump
+        // back to Submitted, and a brand-new report cannot be closed directly.
+        $allowedTransitions = [
+            'Submitted' => ['Under Review', 'Accepted', 'Rejected'],
+            'Under Review' => ['Accepted', 'Rejected'],
+            'Accepted' => ['Linked to Event', 'Closed', 'Rejected'],
+            'Linked to Event' => ['Closed', 'Rejected'],
+            'Rejected' => ['Under Review', 'Accepted'],
+            'Closed' => [],
+        ];
+
+        if ($request->status !== $report->status
+            && ! in_array($request->status, $allowedTransitions[$report->status] ?? [], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => "Transisi status laporan tidak valid: {$report->status} → {$request->status}.",
+                'allowed_from_current_status' => $allowedTransitions[$report->status] ?? [],
+            ], 422);
+        }
+
         $report->status = $request->status;
         if ($request->has('admin_notes')) {
             $report->admin_notes = $request->admin_notes;

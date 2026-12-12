@@ -141,11 +141,20 @@ function mapWorkOrderToTask(workOrder: WorkOrderRecord): MaintenanceTask {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
-    const saved = localStorage.getItem('auth_user');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('auth_user');
+      return saved ? (JSON.parse(saved) as AuthUser) : null;
+    } catch {
+      // Corrupt storage should show the login screen, not crash the app.
+      localStorage.removeItem('auth_user');
+      localStorage.removeItem('auth_token');
+      return null;
+    }
   });
   const [currentView, setCurrentView] = useState<MenuView>(() => {
-    return localStorage.getItem('auth_token') ? 'overview' : 'landing';
+    const hasToken = Boolean(localStorage.getItem('auth_token'));
+    const hasUser = Boolean(localStorage.getItem('auth_user'));
+    return hasToken && hasUser ? 'overview' : 'landing';
   });
   const [events, setEvents] = useState<RoadEvent[]>([]);
   const [tasks, setTasks] = useState<MaintenanceTask[]>([]);
@@ -222,6 +231,22 @@ export default function App() {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser, currentView]);
+
+  // The fetch patch in lib/http.ts fires this when the Bearer token is rejected.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setCurrentUser(null);
+      setEvents([]);
+      setTasks([]);
+      setSelectedEvent(null);
+      setCurrentView('login');
+      showToast('Sesi berakhir. Silakan login kembali.', 'info');
+    };
+
+    window.addEventListener('auth:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleRefreshData = async () => {
     await loadData();

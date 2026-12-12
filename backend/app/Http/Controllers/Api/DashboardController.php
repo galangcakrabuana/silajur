@@ -252,6 +252,7 @@ class DashboardController extends Controller
                 'url' => $base,
                 'device' => $json['device'] ?? null,
                 'models' => $json['models'] ?? null,
+                'severity_strategy' => $json['severity_strategy'] ?? null,
             ];
         } catch (\Throwable $e) {
             return ['status' => 'offline', 'url' => $base, 'error' => $e->getMessage()];

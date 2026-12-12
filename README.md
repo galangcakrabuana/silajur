@@ -30,6 +30,8 @@ Bobot model YOLO11 sudah dibundel di `ai_service/weights/` (`road_hazard_multi_y
 
 Layanan `/predict` memakai model hazard untuk deteksi, lalu model severity untuk menilai tiap deteksi (dengan fallback heuristik bila label model tidak dikenali). Backend memanggil layanan ini lewat `AI_SERVICE_URL` (default `http://127.0.0.1:8001`), yang didefinisikan di `backend/.env`.
 
+Jika `AI_API_KEY` diisi (samakan di `backend/.env` dan `ai_service/.env`), `/predict` mewajibkan header `X-API-Key`. Browser tidak mengakses port AI secara langsung: pratinjau foto memakai proxy terautentikasi `POST /api/v1/ai/preview`, dan status layanan dibaca lewat `GET /api/v1/admin/health`.
+
 ```bash
 cd ai_service
 python3 -m venv .venv

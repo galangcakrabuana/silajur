@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import torch
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 from pydantic import BaseModel
@@ -26,6 +26,12 @@ MODEL_SEVERITY_PATH = os.getenv(
 
 # Keep the severity pass bounded so a busy frame cannot stall inference.
 MAX_SEVERITY_INSPECTIONS = int(os.getenv("MAX_SEVERITY_INSPECTIONS", "5"))
+
+# Resource guards: an unauthenticated/oversized image must not exhaust memory.
+AI_API_KEY = os.getenv("AI_API_KEY")
+MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(10 * 1024 * 1024)))
+MAX_IMAGE_DIM = int(os.getenv("MAX_IMAGE_DIM", "1600"))
+Image.MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", "40000000"))
 
 device = "cuda:0" if torch.cuda.is_available() else "cpu"
 print(f"Loading YOLO models on device: {device}")
@@ -155,7 +161,13 @@ def health_check():
     }
 
 
-@app.post("/predict", response_model=InferenceResponse)
+def require_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    """Optional shared-secret guard. Active only when AI_API_KEY is configured."""
+    if AI_API_KEY and x_api_key != AI_API_KEY:
+        raise HTTPException(status_code=401, detail="API key tidak valid atau tidak ada.")
+
+
+@app.post("/predict", response_model=InferenceResponse, dependencies=[Depends(require_api_key)])
 async def predict_image(file: UploadFile = File(...)):
     content_type = file.content_type or ""
     if not content_type.startswith("image/"):
@@ -164,7 +176,20 @@ async def predict_image(file: UploadFile = File(...)):
     t0 = time.time()
     try:
         image_bytes = await file.read()
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Ukuran gambar melebihi batas {MAX_IMAGE_BYTES // (1024 * 1024)}MB.",
+            )
         image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+
+        # Bound compute for very large captures (e.g. 12MP phone photos).
+        if max(image.size) > MAX_IMAGE_DIM:
+            image.thumbnail((MAX_IMAGE_DIM, MAX_IMAGE_DIM))
+    except HTTPException:
+        raise
+    except Image.DecompressionBombError:
+        raise HTTPException(status_code=413, detail="Dimensi gambar terlalu besar.")
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Gagal membaca gambar: {str(e)}")
 

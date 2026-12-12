@@ -17,11 +17,6 @@ export default defineConfig(() => {
           target: 'http://127.0.0.1:8000',
           changeOrigin: true,
         },
-        '/api/v1/ai': {
-          target: 'http://127.0.0.1:8001',
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api\/v1\/ai/, ''),
-        },
         '/api': {
           target: 'http://127.0.0.1:8000',
           changeOrigin: true,
