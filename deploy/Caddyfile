@@ -2,14 +2,19 @@
 	admin off
 }
 
-# Public HTTPS endpoint. The hostname comes from the DOMAIN environment
-# variable (set in the root .env used by docker compose).
-https://{$DOMAIN} {
+# Primary domain (apex + www). DOMAIN comes from the root .env.
+https://{$DOMAIN}, https://www.{$DOMAIN} {
 	encode zstd gzip
 	reverse_proxy web:80
 }
 
-# Keep the bare IP usable by redirecting it to the HTTPS hostname.
+# Keep the IP-derived hostname working as a fallback.
+https://43-129-36-57.sslip.io {
+	encode zstd gzip
+	reverse_proxy web:80
+}
+
+# Bare IP always redirects to the primary HTTPS domain.
 http://43.129.36.57 {
 	redir https://{$DOMAIN}{uri} permanent
 }
