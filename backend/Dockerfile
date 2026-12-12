@@ -11,7 +11,7 @@ COPY . .
 RUN composer dump-autoload --optimize --no-dev --no-interaction --no-scripts
 
 # ---- Runtime (PHP-FPM) ----
-FROM php:8.3-fpm
+FROM php:8.4-fpm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq-dev libicu-dev libzip-dev libonig-dev unzip \
