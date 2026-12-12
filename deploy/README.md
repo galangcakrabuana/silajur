@@ -51,7 +51,24 @@ sudo docker compose -f docker-compose.prod.yml up -d
 sudo docker compose -f docker-compose.prod.yml exec backend php artisan migrate --force
 ```
 
+## Domain & HTTPS (Caddy)
+Caddy sudah disertakan dan menerbitkan sertifikat Let's Encrypt otomatis.
+
+1. Di DNS provider (mis. Hostinger), buat A record:
+   - `@` → IP server
+   - `www` → IP server
+2. Di root `.env`, set `DOMAIN=domainkamu.com`.
+3. Di `backend/.env`, set `APP_URL=https://domainkamu.com`.
+4. Terapkan:
+   ```bash
+   sudo docker compose -f docker-compose.prod.yml up -d --force-recreate caddy backend
+   ```
+5. Pastikan port 80 & 443 terbuka. Caddy akan menerbitkan dan memperbarui
+   sertifikat secara otomatis.
+
+Hostname sementara tanpa domain: `43-129-36-57.sslip.io` (mengarah ke IP server).
+
 ## Catatan
 - Upload foto disimpan di `./data/storage` (bind mount), backup folder ini + volume `silajur_dbdata`.
 - `AI_API_KEY` harus sama di `.env` (Compose) dan `backend/.env`.
-- Untuk domain + HTTPS, tambahkan Caddy/Traefik di depan `web`, atau gunakan Cloudflare Tunnel.
+- Jangan pakai Cloudflare mode "Flexible" (redirect loop); gunakan "Full (strict)".

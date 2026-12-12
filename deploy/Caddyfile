@@ -1,0 +1,15 @@
+{
+	admin off
+}
+
+# Public HTTPS endpoint. The hostname comes from the DOMAIN environment
+# variable (set in the root .env used by docker compose).
+https://{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:80
+}
+
+# Keep the bare IP usable by redirecting it to the HTTPS hostname.
+http://43.129.36.57 {
+	redir https://{$DOMAIN}{uri} permanent
+}
