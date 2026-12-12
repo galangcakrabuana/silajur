@@ -1,0 +1,67 @@
+name: silajur
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: silajur
+      POSTGRES_USER: silajur
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U silajur -d silajur"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ai:
+    build:
+      context: ./ai_service
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+    environment:
+      AI_API_KEY: ${AI_API_KEY:?AI_API_KEY is required}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    env_file:
+      - ./backend/.env
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      AI_API_KEY: ${AI_API_KEY:?AI_API_KEY is required}
+      AI_SERVICE_URL: http://ai:8001
+    volumes:
+      - ./data/storage:/var/www/html/storage/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    ports:
+      - "80:80"
+    volumes:
+      - ./data/storage:/var/www/storage:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  dbdata:

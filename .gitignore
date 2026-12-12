@@ -61,3 +61,6 @@ venv/
 
 # Laravel Tinker/PsySH history
 backend/.config/
+
+# Docker deployment runtime data
+data/
